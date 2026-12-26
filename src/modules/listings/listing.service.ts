@@ -373,7 +373,7 @@ const loadPublicListing = async (id: string) => {
     categoryCollection.findOne({ _id: listing.categoryId }),
     db
       .collection("reviews")
-      .find({ sellerId: listing.sellerId })
+      .find({ sellerId: listing.sellerId, isRemoved: { $ne: true } })
       .sort({ createdAt: -1 })
       .toArray(),
     db
@@ -384,7 +384,7 @@ const loadPublicListing = async (id: string) => {
   const latest = reviews.slice(0, 5);
   const buyers = latest.length
     ? await userCollection
-        .find({ _id: { $in: latest.map((review) => review.buyerId) } })
+        .find({ _id: { $in: latest.map((review) => review.reviewerId) } })
         .toArray()
     : [];
   const buyerNames = new Map(buyers.map((b) => [String(b._id), b.name]));
@@ -415,7 +415,7 @@ const loadPublicListing = async (id: string) => {
       _id: review._id,
       rating: Number(review.rating),
       comment: String(review.comment ?? ""),
-      buyerName: toShortName(buyerNames.get(String(review.buyerId)) ?? ""),
+      buyerName: toShortName(buyerNames.get(String(review.reviewerId)) ?? ""),
     })),
   };
 };

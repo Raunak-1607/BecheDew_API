@@ -25,6 +25,10 @@ export interface Listing {
   isFeatured: boolean;
   views: number;
   isDeleted: boolean;
+  // Set while a buyer is on the payment page.
+  reservedOrderId?: ObjectId;
+  reservedUntil?: Date;
+  soldOrderId?: ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
