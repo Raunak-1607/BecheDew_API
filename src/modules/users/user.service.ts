@@ -1,22 +1,25 @@
 import { ObjectId } from "mongodb";
 import { userCollection, type User, type UserRole } from "./user.model.ts";
 
+// Never returned by the general user routes.
+const hiddenFields = { password: 0, nidOrDocument: 0 } as const;
+
 const loadAllUsers = async (): Promise<User[]> => {
-  return userCollection.find({}, { projection: { password: 0 } }).toArray();
+  return userCollection.find({}, { projection: hiddenFields }).toArray();
 };
 
 const loadUserById = async (id: string): Promise<User | null> => {
   if (!ObjectId.isValid(id)) return null;
   return userCollection.findOne(
     { _id: new ObjectId(id) },
-    { projection: { password: 0 } }
+    { projection: hiddenFields }
   );
 };
 
 const loadUserByEmail = async (email: string): Promise<User | null> => {
   return userCollection.findOne(
     { email: email.toLowerCase().trim() },
-    { projection: { password: 0 } }
+    { projection: hiddenFields }
   );
 };
 
@@ -77,11 +80,112 @@ const updateUser = async (id: string, payload: Partial<User>) => {
   return userCollection.findOneAndUpdate(
     { _id: new ObjectId(id) },
     { $set: allowedUpdates },
-    { returnDocument: "after", projection: { password: 0 } }
+    { returnDocument: "after", projection: hiddenFields }
   );
 };
 
+export type SellerApplicationInput = {
+  businessName?: unknown;
+  businessDescription?: unknown;
+  nidOrDocument?: unknown;
+};
+
+export class SellerApplicationError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const toApplication = (user: User) => {
+  if (!user.sellerAppliedAt || !user.sellerStatus) return null;
+  return {
+    status: user.sellerStatus,
+    businessName: user.businessName ?? "",
+    businessDescription: user.businessDescription ?? "",
+    createdAt: user.sellerAppliedAt,
+  };
+};
+
+const findSeller = async (id: string) => {
+  const user = ObjectId.isValid(id)
+    ? await userCollection.findOne({ _id: new ObjectId(id) })
+    : null;
+
+  if (!user) throw new SellerApplicationError(404, "User not found.");
+  if (user.isBanned) {
+    throw new SellerApplicationError(403, "This account is banned.");
+  }
+  if (user.role !== "seller") {
+    throw new SellerApplicationError(403, "Only sellers can apply.");
+  }
+  return user;
+};
+
+const loadSellerApplication = async (id: string) => {
+  return toApplication(await findSeller(id));
+};
+
+const submitSellerApplication = async (
+  id: string,
+  payload: SellerApplicationInput
+) => {
+  const text = (value: unknown) =>
+    typeof value === "string" ? value.trim() : "";
+  const businessName = text(payload.businessName);
+  const businessDescription = text(payload.businessDescription);
+  const nidOrDocument = text(payload.nidOrDocument);
+
+  if (businessName.length < 2 || businessName.length > 100) {
+    throw new SellerApplicationError(
+      400,
+      "Business name must be 2 to 100 characters."
+    );
+  }
+  if (businessDescription.length < 10 || businessDescription.length > 1000) {
+    throw new SellerApplicationError(
+      400,
+      "Business description must be 10 to 1000 characters."
+    );
+  }
+  if (!/^https?:\/\/\S+$/i.test(nidOrDocument)) {
+    throw new SellerApplicationError(
+      400,
+      "Enter a valid link to your NID or document."
+    );
+  }
+
+  const user = await findSeller(id);
+  if (user.sellerStatus === "approved") {
+    throw new SellerApplicationError(409, "You are already an approved seller.");
+  }
+  if (user.sellerStatus === "pending" && user.sellerAppliedAt) {
+    throw new SellerApplicationError(
+      409,
+      "Your application is already waiting for review."
+    );
+  }
+
+  const now = new Date();
+  // Only these fields come from the request. Status is set by the server.
+  const updates: Partial<User> = {
+    businessName,
+    businessDescription,
+    nidOrDocument,
+    sellerStatus: "pending",
+    sellerAppliedAt: now,
+    updatedAt: now,
+  };
+  await userCollection.updateOne({ _id: user._id }, { $set: updates });
+
+  return toApplication({ ...user, ...updates });
+};
+
 export default {
+  loadSellerApplication,
+  submitSellerApplication,
   loadAllUsers,
   loadUserById,
   loadUserByEmail,

@@ -16,6 +16,8 @@ export interface User {
   sellerStatus: SellerStatus;
   businessName?: string;
   businessDescription?: string;
+  nidOrDocument?: string;
+  sellerAppliedAt?: Date;
   isBanned: boolean;
   wishlist: string[];
   createdAt: Date;
