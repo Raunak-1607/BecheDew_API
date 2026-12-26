@@ -11,6 +11,21 @@ const getAllUsers = async (_req: Request, res: Response) => {
   }
 };
 
+const getUserByEmail = async (req: Request, res: Response) => {
+  try {
+    const email = String(req.params.email);
+    const user = await userService.loadUserByEmail(email);
+    if (!user) {
+      res.status(404).send({ success: false, message: "User not found." });
+      return;
+    }
+    res.status(200).send({ success: true, data: user });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to load user.";
+    res.status(500).send({ success: false, message });
+  }
+};
+
 const getUserById = async (req: Request, res: Response) => {
   try {
     const id = String(req.params.id);
@@ -54,6 +69,7 @@ const updateUser = async (req: Request, res: Response) => {
 
 export default {
   getAllUsers,
+  getUserByEmail,
   getUserById,
   createUser,
   updateUser,
