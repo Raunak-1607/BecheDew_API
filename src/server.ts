@@ -1,6 +1,8 @@
 import "dotenv/config";
 import app from "./app.ts";
 import { connectToMongoDB } from "./config/db.ts";
+import { setupPaymentIndexes } from "./modules/payments/payment.model.ts";
+import { setupReviewIndexes } from "./modules/reviews/review.model.ts";
 import categoryService from "./modules/categories/category.service.ts";
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -8,6 +10,11 @@ const PORT = Number(process.env.PORT) || 5000;
 app.listen(PORT, () => {
   console.log(`Server is running on http://localhost:${PORT}`);
   connectToMongoDB()
-    .then((client) => client && categoryService.setupCategories())
-    .catch((err) => console.error("Category setup failed:", err));
+    .then(async (client) => {
+      if (!client) return;
+      await setupPaymentIndexes();
+      await setupReviewIndexes();
+      await categoryService.setupCategories();
+    })
+    .catch((err) => console.error("Database setup failed:", err));
 });
