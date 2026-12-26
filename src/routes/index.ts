@@ -1,10 +1,8 @@
 import { Router } from "express";
+import { userRouter } from "../modules/users/user.routes.ts";
 
 const router = Router();
 
-// Module routers will be mounted here, e.g.:
-// router.use("/users", userRouter);
-// router.use("/categories", categoryRouter);
-// router.use("/listings", listingRouter);
+router.use("/users", userRouter);
 
 export default router;

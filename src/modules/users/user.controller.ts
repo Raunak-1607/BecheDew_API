@@ -1,0 +1,60 @@
+import type { Request, Response } from "express";
+import userService from "./user.service.ts";
+
+const getAllUsers = async (_req: Request, res: Response) => {
+  try {
+    const users = await userService.loadAllUsers();
+    res.status(200).send({ success: true, data: users });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to load users.";
+    res.status(500).send({ success: false, message });
+  }
+};
+
+const getUserById = async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    const user = await userService.loadUserById(id);
+    if (!user) {
+      res.status(404).send({ success: false, message: "User not found." });
+      return;
+    }
+    res.status(200).send({ success: true, data: user });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to load user.";
+    res.status(500).send({ success: false, message });
+  }
+};
+
+const createUser = async (req: Request, res: Response) => {
+  try {
+    const user = await userService.createUser(req.body ?? {});
+    res.status(201).send({ success: true, data: user });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create user.";
+    const status = message.includes("already exists") ? 409 : 400;
+    res.status(status).send({ success: false, message });
+  }
+};
+
+const updateUser = async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    const updated = await userService.updateUser(id, req.body ?? {});
+    if (!updated) {
+      res.status(404).send({ success: false, message: "User not found." });
+      return;
+    }
+    res.status(200).send({ success: true, data: updated });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to update user.";
+    res.status(400).send({ success: false, message });
+  }
+};
+
+export default {
+  getAllUsers,
+  getUserById,
+  createUser,
+  updateUser,
+};
