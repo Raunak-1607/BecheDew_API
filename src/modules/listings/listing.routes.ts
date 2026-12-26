@@ -9,7 +9,10 @@ const admin = [requireAuth, requireAdmin];
 
 export const listingRouter = Router();
 
+listingRouter.get("/", listingController.getPublicListings);
 listingRouter.get("/seller/me", seller, listingController.getMyListings);
+// Keep "/:id" after "/seller/me".
+listingRouter.get("/:id", listingController.getPublicListing);
 listingRouter.post("/", seller, listingController.createListing);
 listingRouter.patch("/:id", seller, listingController.updateListing);
 listingRouter.delete("/:id", seller, listingController.deleteListing);

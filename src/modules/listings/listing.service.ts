@@ -7,6 +7,7 @@ import {
   listingCollection,
   type Listing,
   type ListingCondition,
+  publicStatuses,
   type ListingStatus,
 } from "./listing.model.ts";
 
@@ -242,7 +243,186 @@ const setFeatured = async (id: string, isFeatured: unknown) => {
   );
 };
 
+export type PublicListingQuery = {
+  search: string;
+  category: string;
+  minPrice: string;
+  maxPrice: string;
+  condition: string;
+  location: string;
+  sort: string;
+  page: string;
+  limit: string;
+};
+
+const escapeRegex = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Old and new spellings of the same place.
+const spellings: Record<string, string[]> = {
+  Chattogram: ["Chattogram", "Chittagong"],
+  Barishal: ["Barishal", "Barisal"],
+  Cumilla: ["Cumilla", "Comilla"],
+};
+
+const publicSorts: Record<string, Sort> = {
+  newest: { isFeatured: -1, createdAt: -1, _id: -1 },
+  price_asc: { price: 1, _id: 1 },
+  price_desc: { price: -1, _id: -1 },
+  popular: { views: -1, _id: -1 },
+};
+
+const buildPublicFilter = async (query: PublicListingQuery) => {
+  const filter: Filter<Document> = {
+    status: { $in: publicStatuses },
+    isDeleted: { $ne: true },
+  };
+
+  if (query.search) {
+    const match = { $regex: escapeRegex(query.search), $options: "i" };
+    filter.$or = [{ title: match }, { description: match }];
+  }
+
+  // Comma separated category slugs.
+  const slugs = query.category.split(",").filter(Boolean);
+  if (slugs.length) {
+    const chosen = await categoryCollection
+      .find({ slug: { $in: slugs } })
+      .toArray();
+    filter.categoryId = { $in: chosen.map((category) => category._id) };
+  }
+
+  const price: Record<string, number> = {};
+  const min = Number(query.minPrice);
+  const max = Number(query.maxPrice);
+  if (query.minPrice && Number.isFinite(min)) price.$gte = min;
+  if (query.maxPrice && Number.isFinite(max)) price.$lte = max;
+  if (Object.keys(price).length) filter.price = price;
+
+  if (conditions.includes(query.condition as ListingCondition)) {
+    filter.condition = query.condition;
+  }
+
+  if (query.location) {
+    const names = spellings[query.location] ?? [query.location];
+    filter.location = {
+      $regex: names.map(escapeRegex).join("|"),
+      $options: "i",
+    };
+  }
+
+  return filter as Filter<Listing>;
+};
+
+// What anyone can see. Seller ids and moderation fields are left out.
+const loadPublicListings = async (query: PublicListingQuery) => {
+  const filter = await buildPublicFilter(query);
+  const limit = Math.min(Math.max(Math.floor(Number(query.limit)) || 6, 1), 24);
+  const total = await listingCollection.countDocuments(filter);
+  const totalPages = Math.max(Math.ceil(total / limit), 1);
+  const page = Math.min(
+    Math.max(Math.floor(Number(query.page)) || 1, 1),
+    totalPages
+  );
+
+  const listings = await listingCollection
+    .find(filter)
+    .sort(publicSorts[Object.hasOwn(publicSorts, query.sort) ? query.sort : "newest"]!)
+    .skip((page - 1) * limit)
+    .limit(limit)
+    .toArray();
+
+  const items = (await withCategoryNames(listings)).map((listing) => ({
+    _id: listing._id,
+    title: listing.title,
+    description: listing.description,
+    images: listing.images,
+    price: listing.price,
+    condition: listing.condition,
+    location: listing.location,
+    isFeatured: listing.isFeatured,
+    categoryName: listing.categoryName,
+    createdAt: listing.createdAt,
+  }));
+
+  return { items, total, page, limit, totalPages };
+};
+
+const toShortName = (name: string) => {
+  const [first = "Buyer", ...rest] = name.trim().split(/\s+/);
+  return rest.length ? `${first} ${rest[rest.length - 1][0]}.` : first;
+};
+
+// Public details page. Also counts the view.
+const loadPublicListing = async (id: string) => {
+  const listing = ObjectId.isValid(id)
+    ? await listingCollection.findOneAndUpdate(
+        {
+          _id: new ObjectId(id),
+          status: { $in: publicStatuses },
+          isDeleted: { $ne: true },
+        },
+        { $inc: { views: 1 } },
+        { returnDocument: "after" }
+      )
+    : null;
+  if (!listing) throw new HttpError(404, "Listing not found.");
+
+  const [seller, category, reviews, completedSales] = await Promise.all([
+    userCollection.findOne({ _id: listing.sellerId }),
+    categoryCollection.findOne({ _id: listing.categoryId }),
+    db
+      .collection("reviews")
+      .find({ sellerId: listing.sellerId })
+      .sort({ createdAt: -1 })
+      .toArray(),
+    db
+      .collection("orders")
+      .countDocuments({ sellerId: listing.sellerId, status: "delivered" }),
+  ]);
+
+  const latest = reviews.slice(0, 5);
+  const buyers = latest.length
+    ? await userCollection
+        .find({ _id: { $in: latest.map((review) => review.buyerId) } })
+        .toArray()
+    : [];
+  const buyerNames = new Map(buyers.map((b) => [String(b._id), b.name]));
+  const ratingTotal = reviews.reduce((sum, r) => sum + Number(r.rating), 0);
+
+  // Only public facts about the seller and reviewers are returned.
+  return {
+    _id: listing._id,
+    title: listing.title,
+    description: listing.description,
+    images: listing.images,
+    price: listing.price,
+    condition: listing.condition,
+    location: listing.location,
+    isFeatured: listing.isFeatured,
+    views: listing.views,
+    categoryName: category?.name ?? "",
+    createdAt: listing.createdAt,
+    seller: {
+      name: seller?.businessName || seller?.name || "Seller",
+      isVerified: seller?.sellerStatus === "approved",
+      memberSince: seller?.createdAt?.getFullYear() ?? null,
+      rating: reviews.length ? ratingTotal / reviews.length : null,
+      reviewCount: reviews.length,
+      completedSales,
+    },
+    reviews: latest.map((review) => ({
+      _id: review._id,
+      rating: Number(review.rating),
+      comment: String(review.comment ?? ""),
+      buyerName: toShortName(buyerNames.get(String(review.buyerId)) ?? ""),
+    })),
+  };
+};
+
 export default {
+  loadPublicListing,
+  loadPublicListings,
   createListing,
   loadSellerListings,
   updateListing,
