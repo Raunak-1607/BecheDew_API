@@ -19,7 +19,8 @@
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "jose": "^6.3.1",
-    "mongodb": "^6.18.0"
+    "mongodb": "^6.18.0",
+    "stripe": "^23.4.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
