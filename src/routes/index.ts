@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { chatRouter } from "../modules/ai/chat.routes.ts";
 import { analyticsRouter } from "../modules/analytics/analytics.routes.ts";
 import { categoryRouter } from "../modules/categories/category.routes.ts";
 import {
@@ -23,6 +24,7 @@ import { adminUserRouter } from "../modules/users/admin-user.routes.ts";
 const router = Router();
 
 router.use("/users", userRouter);
+router.use("/chats", chatRouter);
 router.use("/analytics", analyticsRouter);
 router.use("/admin/listings", adminListingRouter);
 router.use("/admin/orders", adminOrderRouter);
