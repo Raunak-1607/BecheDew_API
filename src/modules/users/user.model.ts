@@ -19,7 +19,8 @@ export interface User {
   nidOrDocument?: string;
   sellerAppliedAt?: Date;
   isBanned: boolean;
-  wishlist: string[];
+  // Ids of saved listings.
+  wishlist: ObjectId[];
   createdAt: Date;
   updatedAt: Date;
 }
