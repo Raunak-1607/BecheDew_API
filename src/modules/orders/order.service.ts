@@ -5,6 +5,7 @@ import {
   listingCollection,
   publicStatuses,
 } from "../listings/listing.model.ts";
+import { paymentCollection } from "../payments/payment.model.ts";
 import { reviewCollection } from "../reviews/review.model.ts";
 import { userCollection } from "../users/user.model.ts";
 import { orderCollection, type Order } from "./order.model.ts";
@@ -131,6 +132,55 @@ const loadMyOrders = async (buyerId: string) => {
   }));
 };
 
+const wasPaid = (order: Order) =>
+  order.paymentStatus === "paid" || order.paymentStatus === "refunded";
+
+// For the buyer, the seller and admins. Everyone else gets "not found".
+const loadOrderDetails = async (id: string, userId: string) => {
+  const order = ObjectId.isValid(id)
+    ? await orderCollection.findOne({ _id: new ObjectId(id) })
+    : null;
+  if (!order) throw new HttpError(404, "Order not found.");
+
+  const users = await loadNames([
+    order.buyerId,
+    order.sellerId,
+    new ObjectId(userId),
+  ]);
+  const viewer = users.get(userId);
+  const canView =
+    String(order.buyerId) === userId ||
+    (String(order.sellerId) === userId && wasPaid(order)) ||
+    viewer?.role === "admin";
+  if (!viewer || viewer.isBanned || !canView) {
+    throw new HttpError(404, "Order not found.");
+  }
+
+  const [payment, review] = await Promise.all([
+    paymentCollection.findOne({
+      orderId: order._id,
+      status: { $in: ["paid", "refunded"] },
+    }),
+    reviewCollection.findOne({ orderId: order._id }),
+  ]);
+  const seller = users.get(String(order.sellerId));
+
+  return {
+    ...order,
+    // Orders from before the timeline have no paidAt of their own.
+    paidAt: order.paidAt ?? payment?.createdAt,
+    isReviewed: Boolean(review),
+    buyerName: users.get(String(order.buyerId))?.name ?? "",
+    seller: {
+      name: seller?.businessName || seller?.name || "",
+      isVerified: seller?.sellerStatus === "approved",
+      // Contact details are shared only after payment.
+      email: wasPaid(order) ? (seller?.email ?? "") : "",
+      phone: wasPaid(order) ? (seller?.phone ?? "") : "",
+    },
+  };
+};
+
 // Sellers only see orders that were actually paid.
 const loadMySales = (sellerId: string) =>
   loadOrders({
@@ -179,7 +229,13 @@ const shipOrder = async (id: string, sellerId: string) => {
           status: "confirmed",
           paymentStatus: "paid",
         },
-        { $set: { status: "shipped", updatedAt: new Date() } }
+        {
+          $set: {
+            status: "shipped",
+            shippedAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }
       )
     : null;
   if (!result?.matchedCount) {
@@ -187,16 +243,23 @@ const shipOrder = async (id: string, sellerId: string) => {
   }
 };
 
-// Only the seller of the order can move it forward.
-const deliverOrder = async (id: string, sellerId: string) => {
+// The buyer confirms the item arrived, or the seller does. Only after shipping.
+const deliverOrder = async (id: string, userId: string) => {
+  const person = new ObjectId(userId);
   const result = ObjectId.isValid(id)
     ? await orderCollection.updateOne(
         {
           _id: new ObjectId(id),
-          sellerId: new ObjectId(sellerId),
+          $or: [{ buyerId: person }, { sellerId: person }],
           status: "shipped",
         },
-        { $set: { status: "delivered", updatedAt: new Date() } }
+        {
+          $set: {
+            status: "delivered",
+            deliveredAt: new Date(),
+            updatedAt: new Date(),
+          },
+        }
       )
     : null;
   if (!result?.matchedCount) {
@@ -207,6 +270,7 @@ const deliverOrder = async (id: string, sellerId: string) => {
 export default {
   createOrder,
   loadMyOrders,
+  loadOrderDetails,
   loadMySales,
   loadAdminOrders,
   shipOrder,

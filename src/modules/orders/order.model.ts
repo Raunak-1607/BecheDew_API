@@ -25,6 +25,12 @@ export interface Order {
   shippingAddress: string;
   phone: string;
   transactionId?: string;
+  // Dates for the order timeline.
+  paidAt?: Date;
+  shippedAt?: Date;
+  deliveredAt?: Date;
+  cancelledAt?: Date;
+  refundedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }

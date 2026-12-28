@@ -10,6 +10,7 @@ export interface User {
   email: string;
   password?: string;
   profileImage?: string;
+  image?: string;
   phone?: string;
   address?: string;
   role: UserRole;

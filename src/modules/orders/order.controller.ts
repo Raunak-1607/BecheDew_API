@@ -16,6 +16,12 @@ export default {
   getMySales: handle((_req, res) =>
     orderService.loadMySales(userId(res.locals.userId))
   ),
+  getOrder: handle((req, res) =>
+    orderService.loadOrderDetails(
+      String(req.params.id),
+      userId(res.locals.userId)
+    )
+  ),
   shipOrder: handle((req, res) =>
     orderService.shipOrder(String(req.params.id), userId(res.locals.userId))
   ),

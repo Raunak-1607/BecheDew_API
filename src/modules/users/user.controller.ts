@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { handle, HttpError } from "../../platform/http.ts";
 import userService from "./user.service.ts";
 
 const getAllUsers = async (_req: Request, res: Response) => {
@@ -52,20 +53,14 @@ const createUser = async (req: Request, res: Response) => {
   }
 };
 
-const updateUser = async (req: Request, res: Response) => {
-  try {
-    const id = String(req.params.id);
-    const updated = await userService.updateUser(id, req.body ?? {});
-    if (!updated) {
-      res.status(404).send({ success: false, message: "User not found." });
-      return;
-    }
-    res.status(200).send({ success: true, data: updated });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to update user.";
-    res.status(400).send({ success: false, message });
-  }
-};
+const updateUser = handle(async (req) => {
+  const user = await userService.updateUser(
+    String(req.params.id),
+    req.body ?? {}
+  );
+  if (!user) throw new HttpError(404, "User not found.");
+  return user;
+});
 
 export default {
   getAllUsers,

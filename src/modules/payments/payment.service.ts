@@ -122,6 +122,8 @@ const fulfil = async (session: Stripe.Checkout.Session) => {
         $set: {
           status: "cancelled",
           paymentStatus: "refunded",
+          cancelledAt: new Date(),
+          refundedAt: new Date(),
           updatedAt: new Date(),
         },
       }
@@ -137,6 +139,7 @@ const fulfil = async (session: Stripe.Checkout.Session) => {
         paymentStatus: "paid",
         amount: payment.amount,
         transactionId: session.id,
+        paidAt: new Date(),
         updatedAt: new Date(),
       },
     }
@@ -310,7 +313,13 @@ const cancelOrder = async (orderId: string, buyerId: string) => {
   }
   await orderCollection.updateOne(
     { _id: order._id, status: "pending" },
-    { $set: { status: "cancelled", updatedAt: new Date() } }
+    {
+      $set: {
+        status: "cancelled",
+        cancelledAt: new Date(),
+        updatedAt: new Date(),
+      },
+    }
   );
   await releaseListing(order);
 };
@@ -338,7 +347,14 @@ const refundOrder = async (orderId: string) => {
   );
   await orderCollection.updateOne(
     { _id: order._id },
-    { $set: { status: "refunded", paymentStatus: "refunded", updatedAt: now } }
+    {
+      $set: {
+        status: "refunded",
+        paymentStatus: "refunded",
+        refundedAt: now,
+        updatedAt: now,
+      },
+    }
   );
 
   // Not shipped yet, so the item can be sold again.
