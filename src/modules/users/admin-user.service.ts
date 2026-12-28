@@ -1,5 +1,6 @@
 import { ObjectId, type Filter } from "mongodb";
 import { db } from "../../config/db.ts";
+import { applicationCollection } from "../sellerApplications/seller-application.model.ts";
 import { userCollection, type User } from "./user.model.ts";
 
 export class AdminError extends Error {
@@ -10,17 +11,6 @@ export class AdminError extends Error {
     this.status = status;
   }
 }
-
-const listFields = {
-  name: 1,
-  email: 1,
-  businessName: 1,
-  businessDescription: 1,
-  nidOrDocument: 1,
-  sellerStatus: 1,
-  sellerAppliedAt: 1,
-  isBanned: 1,
-} as const;
 
 const loadUsers = async (search: string) => {
   const filter: Filter<User> = { role: "user" };
@@ -37,19 +27,65 @@ const loadUsers = async (search: string) => {
     .toArray();
 };
 
+// Sellers, plus buyers whose application is waiting for review.
 const loadSellers = async (status: string) => {
-  const filter: Filter<User> = { role: "seller" };
-  if (
-    status === "pending" ||
-    status === "approved" ||
-    status === "rejected"
-  ) {
-    filter.sellerStatus = status;
-  }
-  return userCollection
-    .find(filter, { projection: listFields })
+  const waiting = await applicationCollection
+    .find({ status: "pending" })
+    .toArray();
+  const applicants: Filter<User> = {
+    role: "user",
+    _id: { $in: waiting.map((item) => item.userId) },
+  };
+  const isFilter =
+    status === "pending" || status === "approved" || status === "rejected";
+  const sellers: Filter<User> = isFilter
+    ? { role: "seller", sellerStatus: status }
+    : { role: "seller" };
+
+  const users = await userCollection
+    .find(
+      status === "approved" || status === "rejected"
+        ? sellers
+        : { $or: [sellers, applicants] }
+    )
     .sort({ createdAt: -1 })
     .toArray();
+
+  // Oldest first, so the latest application of each user wins.
+  const applications = await applicationCollection
+    .find({ userId: { $in: users.map((user) => user._id) } })
+    .sort({ createdAt: 1 })
+    .toArray();
+  const latest = new Map(
+    applications.map((item) => [String(item.userId), item])
+  );
+
+  return users.map((user) => {
+    const application = latest.get(String(user._id));
+    const isApproved = user.sellerStatus === "approved";
+    const businessName = [user.businessName, application?.businessName];
+    const description = [
+      user.businessDescription,
+      application?.businessDescription,
+    ];
+    // Approved sellers can edit their profile. Others show what they sent.
+    if (!isApproved) {
+      businessName.reverse();
+      description.reverse();
+    }
+    return {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      isBanned: user.isBanned,
+      isBuyer: user.role === "user",
+      businessName: businessName.find(Boolean) ?? "",
+      businessDescription: description.find(Boolean) ?? "",
+      nidOrDocument: application?.nidOrDocument ?? "",
+      sellerStatus: user.role === "user" ? "pending" : user.sellerStatus,
+      sellerAppliedAt: application?.createdAt,
+    };
+  });
 };
 
 const findTarget = async (id: string) => {
@@ -80,7 +116,25 @@ const setBanned = async (id: string, isBanned: boolean) => {
   }
 };
 
-const promoteToSeller = async (id: string) => {
+// Closes the waiting application. Returns null when there is none.
+const closeApplication = (
+  userId: ObjectId,
+  status: "approved" | "rejected",
+  adminId: string
+) =>
+  applicationCollection.findOneAndUpdate(
+    { userId, status: "pending" },
+    {
+      $set: {
+        status,
+        reviewedBy: new ObjectId(adminId),
+        reviewedAt: new Date(),
+      },
+    },
+    { returnDocument: "after" }
+  );
+
+const promoteToSeller = async (id: string, adminId: string) => {
   const user = await findTarget(id);
   if (user.role !== "user") {
     throw new AdminError(409, "Only buyer accounts can be promoted.");
@@ -88,24 +142,45 @@ const promoteToSeller = async (id: string) => {
   if (user.isBanned) {
     throw new AdminError(409, "Unban this user first.");
   }
-  await update(user, { role: "seller", sellerStatus: "approved" });
+  const application = await closeApplication(user._id, "approved", adminId);
+  await update(user, {
+    role: "seller",
+    sellerStatus: "approved",
+    ...(application && {
+      businessName: application.businessName,
+      businessDescription: application.businessDescription,
+    }),
+  });
 };
 
-const reviewSeller = async (id: string, decision: unknown) => {
+const reviewSeller = async (id: string, decision: unknown, adminId: string) => {
   if (decision !== "approve" && decision !== "reject") {
     throw new AdminError(400, "Decision must be approve or reject.");
   }
   const user = await findTarget(id);
-  if (
-    user.role !== "seller" ||
-    user.sellerStatus !== "pending" ||
-    !user.sellerAppliedAt
-  ) {
+  if (user.isBanned) {
+    throw new AdminError(409, "Unban this user first.");
+  }
+  const application = await closeApplication(
+    user._id,
+    decision === "approve" ? "approved" : "rejected",
+    adminId
+  );
+  if (!application) {
     throw new AdminError(409, "There is no application waiting for review.");
   }
-  await update(user, {
-    sellerStatus: decision === "approve" ? "approved" : "rejected",
-  });
+
+  if (decision === "approve") {
+    await update(user, {
+      role: "seller",
+      sellerStatus: "approved",
+      businessName: application.businessName,
+      businessDescription: application.businessDescription,
+    });
+  } else if (user.role === "seller") {
+    // A rejected buyer simply stays a buyer.
+    await update(user, { sellerStatus: "rejected" });
+  }
 };
 
 const suspendSeller = async (id: string) => {

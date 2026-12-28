@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import userService, { SellerApplicationError } from "./user.service.ts";
+import userService from "./user.service.ts";
 
 const getAllUsers = async (_req: Request, res: Response) => {
   try {
@@ -67,41 +67,7 @@ const updateUser = async (req: Request, res: Response) => {
   }
 };
 
-const sendApplicationError = (res: Response, err: unknown) => {
-  if (err instanceof SellerApplicationError) {
-    res.status(err.status).send({ success: false, message: err.message });
-    return;
-  }
-  console.error(err);
-  res.status(500).send({ success: false, message: "Something went wrong." });
-};
-
-const getMySellerApplication = async (_req: Request, res: Response) => {
-  try {
-    const application = await userService.loadSellerApplication(
-      res.locals.userId
-    );
-    res.status(200).send({ success: true, data: application });
-  } catch (err) {
-    sendApplicationError(res, err);
-  }
-};
-
-const submitMySellerApplication = async (req: Request, res: Response) => {
-  try {
-    const application = await userService.submitSellerApplication(
-      res.locals.userId,
-      req.body ?? {}
-    );
-    res.status(200).send({ success: true, data: application });
-  } catch (err) {
-    sendApplicationError(res, err);
-  }
-};
-
 export default {
-  getMySellerApplication,
-  submitMySellerApplication,
   getAllUsers,
   getUserByEmail,
   getUserById,

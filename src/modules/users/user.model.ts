@@ -16,6 +16,7 @@ export interface User {
   sellerStatus: SellerStatus;
   businessName?: string;
   businessDescription?: string;
+  // Old fields. Applications now live in sellerApplications.
   nidOrDocument?: string;
   sellerAppliedAt?: Date;
   isBanned: boolean;

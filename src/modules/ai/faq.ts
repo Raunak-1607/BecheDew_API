@@ -63,7 +63,7 @@ export const FAQ_ENTRIES: FaqEntry[] = [
   {
     question: "How do I sell on Bechedaw.com?",
     answer:
-      "Register and choose I want to Sell, then submit your business details and an NID or document photo. An admin reviews the application. After approval you can create listings from the seller dashboard.",
+      "Register and choose I want to Sell, then submit your business details and an NID or document photo. If you already have a buyer account, apply from Become a Seller in your dashboard. An admin reviews the application. After approval you can create listings from the seller dashboard.",
     keywords: [
       "sell",
       "selling",

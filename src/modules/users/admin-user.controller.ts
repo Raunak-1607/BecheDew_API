@@ -2,10 +2,10 @@ import type { Request, Response } from "express";
 import adminUserService, { AdminError } from "./admin-user.service.ts";
 
 const handle =
-  (run: (req: Request) => Promise<unknown>) =>
+  (run: (req: Request, res: Response) => Promise<unknown>) =>
   async (req: Request, res: Response) => {
     try {
-      const data = await run(req);
+      const data = await run(req, res);
       res.status(200).send({ success: true, data: data ?? null });
     } catch (err) {
       if (err instanceof AdminError) {
@@ -35,14 +35,18 @@ const banUser = handle(async (req) => {
   );
 });
 
-const promoteUser = handle(async (req) => {
-  await adminUserService.promoteToSeller(String(req.params.id));
+const promoteUser = handle(async (req, res) => {
+  await adminUserService.promoteToSeller(
+    String(req.params.id),
+    res.locals.userId
+  );
 });
 
-const reviewSeller = handle(async (req) => {
+const reviewSeller = handle(async (req, res) => {
   await adminUserService.reviewSeller(
     String(req.params.id),
-    req.body?.decision
+    req.body?.decision,
+    res.locals.userId
   );
 });
 
